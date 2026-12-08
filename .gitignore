@@ -9,3 +9,6 @@ next-env.d.ts
 .backup/
 revision/
 AGENTS.md
+.vercel
+.env*
+!.env.example
