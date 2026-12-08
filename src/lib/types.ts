@@ -1,0 +1,38 @@
+export type RsvpStatus = "pending" | "confirmed" | "declined";
+export type InvitationType = "individual" | "group";
+
+export type Guest = {
+  id: string;
+  name: string;
+  status: RsvpStatus;
+  respondedAt: string | null;
+};
+
+export type Invitation = {
+  id: string;
+  token: string;
+  name: string;
+  type: InvitationType;
+  guests: Guest[];
+};
+
+export type InvitationInput = {
+  type: InvitationType;
+  name: string;
+  guests: { id?: string; name: string }[];
+};
+
+export type Settings = {
+  celebrationTitle: string;
+  coupleNames: string;
+  /** Cada línea se anima por separado en la página. */
+  phrase: string;
+  message: string;
+  signature: string;
+  /** AAAA-MM-DD */
+  eventDate: string;
+  /** HH:MM (24 horas) */
+  eventTime: string;
+  /** Vacío = ubicación pendiente */
+  location: string;
+};
