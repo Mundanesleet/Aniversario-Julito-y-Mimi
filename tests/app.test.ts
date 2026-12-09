@@ -81,7 +81,7 @@ test("editar conserva enlace y respuestas; eliminar borra también las personas"
 test("la configuración se guarda y la ubicación se puede actualizar", async () => {
   const db = await memoryDb();
   const settings = await getSettings(db);
-  assert.equal(settings.location, "");
+  assert.equal(settings.location, "1.832663,-76.016960");
   await saveSettings(db, { ...settings, location: "Salón Los Olivos" });
   await saveSettings(db, { ...settings, location: "Finca La Esperanza" });
   assert.equal((await getSettings(db)).location, "Finca La Esperanza");

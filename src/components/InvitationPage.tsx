@@ -20,6 +20,8 @@ const MEMORIES = [
 export function InvitationPage({ settings, rsvp }: { settings: Settings; rsvp: React.ReactNode }) {
   const [first, ...rest] = settings.coupleNames.split("&");
   const date = dateParts(settings.eventDate);
+  // Si la ubicación son coordenadas, se muestra como enlace al mapa.
+  const isCoordinates = /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(settings.location);
 
   return (
     <main className="story">
@@ -140,7 +142,20 @@ export function InvitationPage({ settings, rsvp }: { settings: Settings; rsvp: R
             </Reveal>
             <Reveal delay={260}>
               <dt>Lugar</dt>
-              <dd>{settings.location || "Por confirmar"}</dd>
+              <dd>
+                {isCoordinates ? (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(settings.location.replace(/\s/g, ""))}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "inherit", textDecoration: "underline" }}
+                  >
+                    Ver en el mapa
+                  </a>
+                ) : (
+                  settings.location || "Por confirmar"
+                )}
+              </dd>
             </Reveal>
           </dl>
         </div>

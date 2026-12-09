@@ -10,9 +10,9 @@ export const DEFAULT_SETTINGS: Settings = {
     "permanece para siempre.",
   ].join("\n"),
   message:
-    "Con mucha alegría, quiero invitarlos a compartir una fecha muy especial: la celebración de los 60 años de matrimonio de mis padres, Julio y Nohemí Rojas.",
-  signature: "Judith Zuluaga",
+    "Con mucha alegría, queremos invitarlos a compartir una fecha muy especial: la celebración de los 60 años de matrimonio de nuestros padres, Julio y Nohemí Rojas.",
+  signature: "Nelson Zuluaga y Judith Zuluaga",
   eventDate: "2027-01-03",
   eventTime: "17:00",
-  location: "",
+  location: "1.832663,-76.016960",
 };
