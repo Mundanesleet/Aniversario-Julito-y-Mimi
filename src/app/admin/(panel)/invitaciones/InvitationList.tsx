@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { STATUS_LABEL, whatsappUrl } from "@/lib/format";
+import { invitationMessage, STATUS_LABEL, whatsappUrl } from "@/lib/format";
 import type { Invitation, InvitationType, RsvpStatus } from "@/lib/types";
 import { deleteInvitationAction } from "../../actions";
 
@@ -65,6 +65,7 @@ export function InvitationList({ invitations, baseUrl }: { invitations: Invitati
 
       <div className="actions">
         <Link href="/admin/invitaciones/nueva" className="button primary">Nueva invitación</Link>
+        <Link href="/admin/importar" className="button">Importar invitados</Link>
         <a href="/admin/export" className="button" download>Exportar CSV</a>
       </div>
 
@@ -96,7 +97,9 @@ export function InvitationList({ invitations, baseUrl }: { invitations: Invitati
                 </button>
                 <a
                   className="link-button"
-                  href={whatsappUrl(invitation, `${baseUrl}/i/${invitation.token}`)}
+                  href={whatsappUrl(
+                    invitationMessage(invitation.name, `${baseUrl}/i/${invitation.token}`, invitation.type === "group"),
+                  )}
                   target="_blank"
                   rel="noopener noreferrer"
                 >

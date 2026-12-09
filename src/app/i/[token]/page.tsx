@@ -21,7 +21,11 @@ export default async function PersonalInvitation({ params }: { params: Promise<{
                   ? `${invitation.name}: cada persona puede responder por separado.`
                   : "Nos encantará saber si podrás estar con nosotros."}
               </p>
-              <Rsvp token={invitation.token} guests={invitation.guests} />
+              {/* Solo lo necesario: los teléfonos nunca llegan a la página pública. */}
+              <Rsvp
+                token={invitation.token}
+                guests={invitation.guests.map(({ id, name, status }) => ({ id, name, status }))}
+              />
             </>
           ) : (
             <p className="rsvp-note">

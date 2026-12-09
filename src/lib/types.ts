@@ -6,6 +6,12 @@ export type Guest = {
   name: string;
   status: RsvpStatus;
   respondedAt: string | null;
+  /** Formato internacional: +573001234567 */
+  phone: string | null;
+  /** Se abrió WhatsApp con el mensaje (no garantiza que se haya enviado). */
+  openedAt: string | null;
+  /** Marcado como enviado por quien administra. */
+  sentAt: string | null;
 };
 
 export type Invitation = {

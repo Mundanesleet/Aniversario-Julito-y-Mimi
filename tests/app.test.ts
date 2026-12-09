@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { countResponses, formatDate, formatTime, toCsv, whatsappUrl } from "../src/lib/format.ts";
+import { countResponses, formatDate, formatTime, invitationMessage, toCsv, whatsappUrl } from "../src/lib/format.ts";
 import {
   createInvitation, deleteInvitation, findInvitationById, findInvitationByToken, getSettings,
   listInvitations, respond, saveSettings, updateInvitation, type Db,
@@ -107,15 +107,20 @@ test("formatos, CSV y WhatsApp", () => {
   assert.equal(formatTime("17:00"), "5:00 p. m.");
   const csv = toCsv(
     [{ id: "1", token: "abc", name: 'Los "Rojas"', type: "group",
-       guests: [{ id: "g", name: "=1+1", status: "pending", respondedAt: null }] }],
+       guests: [{ id: "g", name: "=1+1", status: "pending", respondedAt: null, phone: null, openedAt: null, sentAt: null }] }],
     "https://ejemplo.test",
   );
   assert.ok(csv.startsWith("﻿"));
   assert.ok(csv.includes('"Los ""Rojas"""'));
   assert.ok(csv.includes(`"'=1+1"`));
   assert.ok(csv.includes("https://ejemplo.test/i/abc"));
-  const url = whatsappUrl({ name: "Ana", type: "individual" }, "https://ejemplo.test/i/abc");
-  assert.ok(decodeURIComponent(url).includes("https://ejemplo.test/i/abc"));
+  const url = whatsappUrl(invitationMessage("Ana", "https://ejemplo.test/i/abc", false), "+573001234567");
+  assert.ok(url.startsWith("https://wa.me/573001234567?text="));
+  const text = decodeURIComponent(url);
+  assert.ok(text.includes("Hola, Ana."));
+  assert.ok(text.includes("60 años de matrimonio de Julio y Nohemí Rojas"));
+  assert.ok(text.includes("https://ejemplo.test/i/abc"));
+  assert.ok(whatsappUrl("x").startsWith("https://wa.me/?text="));
 });
 
 test("la sesión del panel caduca y no se puede falsificar", () => {

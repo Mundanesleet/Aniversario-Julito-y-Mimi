@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { DEFAULT_SETTINGS } from "./defaults.ts";
+import { importKey, normalizePhone, normalizeText, type Existing, type ImportGroup } from "./import.ts";
 import type { Invitation, InvitationInput, RsvpStatus, Settings } from "./types.ts";
 
 export type Statement = { text: string; params?: unknown[] };
@@ -19,13 +20,20 @@ type Row = {
   guest_name: string;
   status: RsvpStatus;
   responded_at: Date | string | null;
+  phone: string | null;
+  opened_at: Date | string | null;
+  sent_at: Date | string | null;
 };
+
+const iso = (value: Date | string | null) => (value ? new Date(value).toISOString() : null);
+const newToken = () => randomBytes(9).toString("base64url");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SELECT = `
   SELECT i.id, i.token, i.name, i.type,
-         g.id AS guest_id, g.name AS guest_name, g.status, g.responded_at
+         g.id AS guest_id, g.name AS guest_name, g.status, g.responded_at,
+         g.phone, g.opened_at, g.sent_at
     FROM invitations i
     JOIN guests g ON g.invitation_id = i.id`;
 const ORDER = ` ORDER BY i.created_at DESC, i.id, g.position`;
@@ -42,7 +50,10 @@ function group(rows: Row[]): Invitation[] {
       id: row.guest_id,
       name: row.guest_name,
       status: row.status,
-      respondedAt: row.responded_at ? new Date(row.responded_at).toISOString() : null,
+      respondedAt: iso(row.responded_at),
+      phone: row.phone,
+      openedAt: iso(row.opened_at),
+      sentAt: iso(row.sent_at),
     });
   }
   return [...map.values()];
@@ -68,7 +79,7 @@ const insertGuest = (invitationId: string, name: string, position: number): Stat
 
 export async function createInvitation(db: Db, input: InvitationInput): Promise<string> {
   const id = randomUUID();
-  const token = randomBytes(9).toString("base64url");
+  const token = newToken();
   await db.transaction([
     {
       text: `INSERT INTO invitations (id, token, name, type) VALUES ($1, $2, $3, $4)`,
@@ -138,4 +149,59 @@ export async function saveSettings(db: Db, settings: Settings): Promise<void> {
      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
     [JSON.stringify(settings)],
   );
+}
+
+/* ---------- Importación y envío ---------- */
+
+export async function getImportContext(db: Db): Promise<Existing> {
+  const [guests, groups] = await Promise.all([
+    db.query<{ name: string; phone: string | null; import_key: string | null }>(`SELECT name, phone, import_key FROM guests`),
+    db.query<{ name: string }>(`SELECT name FROM invitations WHERE type = 'group'`),
+  ]);
+  return {
+    keys: guests.flatMap((g) => (g.import_key ? [g.import_key] : [])),
+    names: guests.map((g) => normalizeText(g.name)),
+    groups: groups.map((g) => normalizeText(g.name)),
+    phones: guests.flatMap((g) => (g.phone ? [{ phone: g.phone, name: g.name }] : [])),
+  };
+}
+
+/**
+ * Crea una invitación importada en una sola transacción: o se guarda completa o no se guarda nada.
+ * Si alguien ya estaba importado, la base lo rechaza (código 23505) y no se duplica.
+ */
+export async function createImportedInvitation(db: Db, group: ImportGroup): Promise<string> {
+  const id = randomUUID();
+  const token = newToken();
+  await db.transaction([
+    {
+      text: `INSERT INTO invitations (id, token, name, type) VALUES ($1, $2, $3, $4)`,
+      params: [id, token, group.name, group.type],
+    },
+    ...group.members.map((member, position) => ({
+      text: `INSERT INTO guests (id, invitation_id, name, position, phone, import_key) VALUES ($1, $2, $3, $4, $5, $6)`,
+      params: [randomUUID(), id, member.name, position, member.phone, importKey(member.name, member.phone)],
+    })),
+  ]);
+  return token;
+}
+
+const DELIVERY = {
+  opened: `UPDATE guests SET opened_at = now() WHERE id = $1 AND phone IS NOT NULL RETURNING id`,
+  sent: `UPDATE guests SET sent_at = now() WHERE id = $1 AND phone IS NOT NULL RETURNING id`,
+  pending: `UPDATE guests SET sent_at = NULL, opened_at = NULL WHERE id = $1 RETURNING id`,
+};
+
+/** Solo cambia el estado de envío: nunca toca la respuesta de asistencia. */
+export async function setDelivery(db: Db, guestId: string, action: keyof typeof DELIVERY): Promise<boolean> {
+  if (!UUID.test(guestId) || !(action in DELIVERY)) return false;
+  return (await db.query(DELIVERY[action], [guestId])).length === 1;
+}
+
+export async function setGuestPhone(db: Db, guestId: string, raw: string): Promise<string | null> {
+  if (!UUID.test(guestId)) return "Invitado no encontrado.";
+  const phone = normalizePhone(raw);
+  if (!phone.ok) return phone.suggestion ? `${phone.error} ¿Quisiste decir ${phone.suggestion}?` : phone.error;
+  const rows = await db.query(`UPDATE guests SET phone = $2 WHERE id = $1 RETURNING id`, [guestId, phone.value]);
+  return rows.length ? null : "Invitado no encontrado.";
 }

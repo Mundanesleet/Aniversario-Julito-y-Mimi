@@ -42,13 +42,28 @@ export function countResponses(invitations: Invitation[]) {
   };
 }
 
-export function whatsappUrl(invitation: Pick<Invitation, "name" | "type">, link: string): string {
-  const invite = invitation.type === "group" ? "queremos invitarlos" : "queremos invitarte";
-  const text =
-    `Hola, ${invitation.name}. Con mucha alegría ${invite} a celebrar las ` +
-    `Bodas de Diamante de Julio y Nohemí Rojas.\n\n` +
-    `Aquí está la invitación y la confirmación de asistencia:\n${link}`;
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+/** Mensaje de WhatsApp: saludo con nombre, motivo de la celebración y enlace personal. */
+export function invitationMessage(greetName: string, link: string, isGroup: boolean): string {
+  return (
+    `Hola, ${greetName}. Con mucha alegría ${isGroup ? "queremos invitarlos" : "queremos invitarte"} ` +
+    `a celebrar los 60 años de matrimonio de Julio y Nohemí Rojas, sus Bodas de Diamante.\n\n` +
+    (isGroup
+      ? `En este enlace está la invitación y cada persona puede confirmar su asistencia por separado:\n`
+      : `Aquí está la invitación y la confirmación de asistencia:\n`) +
+    link
+  );
+}
+
+/** Con teléfono abre el chat de esa persona; sin teléfono, WhatsApp deja elegir el chat. */
+export function whatsappUrl(message: string, phone?: string | null): string {
+  const to = phone ? phone.replace(/\D/g, "") : "";
+  return `https://wa.me/${to}?text=${encodeURIComponent(message)}`;
+}
+
+/** "+573001234567" → "+57 300 123 4567" */
+export function formatPhone(phone: string): string {
+  const d = phone.replace(/\D/g, "");
+  return d.length === 12 && d.startsWith("57") ? `+57 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8)}` : phone;
 }
 
 function csvCell(value: string): string {

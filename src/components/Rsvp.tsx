@@ -10,7 +10,9 @@ const FEEDBACK: Record<RsvpStatus, string> = {
   declined: "Respuesta registrada. Gracias por avisarnos.",
 };
 
-function GuestAnswer({ token, guest }: { token: string; guest: Guest }) {
+type PublicGuest = Pick<Guest, "id" | "name" | "status">;
+
+function GuestAnswer({ token, guest }: { token: string; guest: PublicGuest }) {
   const [status, setStatus] = useState(guest.status);
   const [failed, setFailed] = useState(false);
   const [sending, startSending] = useTransition();
@@ -54,7 +56,7 @@ function GuestAnswer({ token, guest }: { token: string; guest: Guest }) {
   );
 }
 
-export function Rsvp({ token, guests }: { token: string; guests: Guest[] }) {
+export function Rsvp({ token, guests }: { token: string; guests: PublicGuest[] }) {
   return (
     <ul>
       {guests.map((guest) => (

@@ -38,9 +38,19 @@ async function connect(): Promise<Db> {
 }
 
 // Una sola conexión por proceso (la base local no admite dos a la vez).
-const cache = globalThis as unknown as { db?: Promise<Db> };
+const cache = globalThis as unknown as { db?: Promise<Db>; schema?: string };
+const schemaVersion = SCHEMA.join(";");
 
 export function getDb(): Promise<Db> {
+  // Si el esquema cambió con el servidor ya abierto, se aplican las sentencias nuevas
+  // (todas son "IF NOT EXISTS", así que repetirlas no altera nada).
+  if (cache.db && cache.schema !== schemaVersion) {
+    cache.db = cache.db.then(async (db) => {
+      for (const statement of SCHEMA) await db.query(statement);
+      return db;
+    });
+  }
+  cache.schema = schemaVersion;
   cache.db ??= connect().catch((error) => {
     cache.db = undefined;
     throw error;

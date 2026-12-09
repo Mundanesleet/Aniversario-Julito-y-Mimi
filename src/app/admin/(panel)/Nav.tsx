@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/admin", label: "Resumen" },
   { href: "/admin/invitaciones", label: "Invitaciones" },
+  { href: "/admin/importar", label: "Importar" },
+  { href: "/admin/envio", label: "Envío" },
   { href: "/admin/configuracion", label: "Configuración" },
 ];
 
