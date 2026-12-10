@@ -1,3 +1,4 @@
+import { normalizePhone, normalizeText } from "./import.ts";
 import type { InvitationInput, Settings } from "./types.ts";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -9,14 +10,41 @@ export function parseInvitation(input: unknown): Result<InvitationInput> {
   const data = (input ?? {}) as Partial<InvitationInput>;
   if (data.type !== "individual" && data.type !== "group") return fail("Elige el tipo de invitación.");
 
-  const guests = (Array.isArray(data.guests) ? data.guests : [])
-    .map((g) => ({ id: typeof g?.id === "string" ? g.id : undefined, name: clean(g?.name) }))
-    .filter((g) => g.name);
+  const raw = (Array.isArray(data.guests) ? data.guests : []).map((g) => ({
+    id: typeof g?.id === "string" ? g.id : undefined,
+    name: clean(g?.name),
+    // Sin la propiedad: el teléfono no se toca. Texto vacío: se quita.
+    phone: g && typeof g === "object" && "phone" in g ? (typeof g.phone === "string" ? g.phone.trim() : "") : undefined,
+  }));
+  if (raw.some((g) => !g.name && g.phone)) return fail("Hay un teléfono sin nombre: escribe el nombre o borra la fila.");
 
-  if (data.type === "individual" && guests.length !== 1) return fail("Escribe el nombre de la persona.");
-  if (data.type === "group" && guests.length < 2) return fail("Una invitación grupal necesita al menos dos personas.");
+  const guests: InvitationInput["guests"] = [];
+  for (const g of raw) {
+    if (!g.name) continue;
+    if (g.name.length > 80) return fail("Cada nombre puede tener máximo 80 caracteres.");
+    let phone: string | null | undefined = g.phone === undefined ? undefined : null;
+    if (g.phone) {
+      if (g.phone.length > 40) return fail(`El teléfono de ${g.name} no es válido.`);
+      const check = normalizePhone(g.phone);
+      if (!check.ok) {
+        return fail(`Teléfono de ${g.name}: ${check.error}${check.suggestion ? ` ¿Quisiste decir ${check.suggestion}?` : ""}`);
+      }
+      phone = check.value;
+    }
+    guests.push({ id: g.id, name: g.name, phone });
+  }
+
+  if (guests.length === 0) return fail("Escribe el nombre de al menos una persona.");
+  if (data.type === "individual" && guests.length !== 1) {
+    return fail("Una invitación individual es para una sola persona. Elige «Familiar o grupal» para invitar a varias.");
+  }
   if (guests.length > 40) return fail("Máximo 40 personas por invitación.");
-  if (guests.some((g) => g.name.length > 80)) return fail("Cada nombre puede tener máximo 80 caracteres.");
+  const seen = new Set<string>();
+  for (const g of guests) {
+    const key = normalizeText(g.name);
+    if (seen.has(key)) return fail(`«${g.name}» está dos veces en esta invitación.`);
+    seen.add(key);
+  }
 
   const name = data.type === "individual" ? clean(data.name) || guests[0].name : clean(data.name);
   if (!name) return fail("Ponle un nombre a la invitación (por ejemplo, Familia Pérez).");

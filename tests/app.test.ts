@@ -90,7 +90,9 @@ test("la configuración se guarda y la ubicación se puede actualizar", async ()
 test("validaciones", () => {
   assert.equal(parseInvitation({ type: "individual", guests: [{ name: "  Ana   Ruiz " }] }).ok, true);
   assert.equal(parseInvitation({ type: "individual", guests: [] }).ok, false);
-  assert.equal(parseInvitation({ type: "group", name: "X", guests: [{ name: "A" }] }).ok, false);
+  // Un grupo puede quedar con una sola persona (por ejemplo, tras retirar a las demás).
+  assert.equal(parseInvitation({ type: "group", name: "X", guests: [{ name: "A" }] }).ok, true);
+  assert.equal(parseInvitation({ type: "individual", guests: [{ name: "A" }, { name: "B" }] }).ok, false);
   assert.equal(parseInvitation({ type: "group", name: "", guests: [{ name: "A" }, { name: "B" }] }).ok, false);
   assert.equal(parseInvitation(null).ok, false);
   const base = {

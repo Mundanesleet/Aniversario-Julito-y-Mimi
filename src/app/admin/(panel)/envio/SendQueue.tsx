@@ -17,6 +17,9 @@ export type Recipient = {
   message: string;
   sentAt: string | null;
   opened: boolean;
+  /** Aviso si nombre, número o enlace cambiaron después del último envío. */
+  changed: string | null;
+  invitationId: string;
 };
 
 export type Unreachable = { id: string; name: string; isGroup: boolean; guests: { id: string; name: string }[] };
@@ -268,6 +271,11 @@ export function SendQueue({ recipients, unreachable, invitationCount }: {
                     </div>
                     <Status recipient={r} />
                   </div>
+                  {r.changed && (
+                    <p className="warning">
+                      {r.changed} Para reenviarla con los datos actuales, ábrela en WhatsApp o márcala como pendiente.
+                    </p>
+                  )}
                   {editing === r.guestId ? (
                     <PhoneEditor guestId={r.guestId} name={r.name} initial={r.phone} onDone={() => setEditing(null)} />
                   ) : (
@@ -281,7 +289,7 @@ export function SendQueue({ recipients, unreachable, invitationCount }: {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => {
-                        if (!r.sentAt) startBusy(async () => void (await deliver(r.guestId, "opened")));
+                        startBusy(async () => void (await deliver(r.guestId, "opened")));
                       }}
                     >
                       Abrir WhatsApp
@@ -301,6 +309,7 @@ export function SendQueue({ recipients, unreachable, invitationCount }: {
                     {editing !== r.guestId && (
                       <button className="link-button" onClick={() => setEditing(r.guestId)}>Cambiar teléfono</button>
                     )}
+                    <Link className="link-button" href={`/admin/invitaciones/${r.invitationId}`}>Ver detalles</Link>
                   </div>
                 </li>
               ))}

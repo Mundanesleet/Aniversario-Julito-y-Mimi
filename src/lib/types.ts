@@ -25,7 +25,18 @@ export type Invitation = {
 export type InvitationInput = {
   type: InvitationType;
   name: string;
-  guests: { id?: string; name: string }[];
+  /** phone: formato internacional; null = sin teléfono; undefined = no cambiarlo. */
+  guests: { id?: string; name: string; phone?: string | null }[];
+};
+
+export type DeliveryEvent = {
+  guestId: string;
+  event: "opened" | "sent" | "pending";
+  /** Datos con los que se abrió o envió ese mensaje. */
+  name: string;
+  phone: string | null;
+  token: string;
+  at: string;
 };
 
 export type Settings = {

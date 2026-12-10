@@ -1,22 +1,14 @@
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { formatPhone, invitationMessage, whatsappUrl } from "@/lib/format";
-import { listInvitations } from "@/lib/repo";
+import { formatDateTime, formatPhone, invitationMessage, whatsappUrl } from "@/lib/format";
+import { changedSinceSent, deliveryHistory, listInvitations } from "@/lib/repo";
 import { baseUrl } from "@/lib/url";
 import { SendQueue, type Recipient, type Unreachable } from "./SendQueue";
 
-const when = (value: string) =>
-  new Date(value).toLocaleString("es-CO", {
-    timeZone: "America/Bogota",
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
 export default async function SendPage() {
   await requireAdmin();
-  const [invitations, base] = await Promise.all([listInvitations(await getDb()), baseUrl()]);
+  const db = await getDb();
+  const [invitations, history, base] = await Promise.all([listInvitations(db), deliveryHistory(db), baseUrl()]);
 
   // Del más antiguo al más reciente: la cola sigue el orden en que se importaron.
   const ordered = [...invitations].reverse();
@@ -34,7 +26,9 @@ export default async function SendPage() {
             link,
             url: whatsappUrl(invitationMessage(guest.name, link, isGroup), guest.phone),
             message: invitationMessage(guest.name, link, isGroup),
-            sentAt: guest.sentAt ? when(guest.sentAt) : null,
+            sentAt: guest.sentAt ? formatDateTime(guest.sentAt) : null,
+            changed: changedSinceSent(guest, invitation.token, history),
+            invitationId: invitation.id,
             opened: Boolean(guest.openedAt),
           }]
         : [],

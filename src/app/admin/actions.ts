@@ -6,8 +6,8 @@ import { requireAdmin, signIn, signOut } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { analyzeRows, buildGroups, type ImportResult, type ImportRow } from "@/lib/import";
 import {
-  createImportedInvitation, createInvitation, deleteInvitation, getImportContext, saveSettings,
-  setDelivery, setGuestPhone, updateInvitation,
+  createImportedInvitation, createInvitation, deleteInvitation, getImportContext, moveGuest, nameConflicts,
+  removeGuest, saveSettings, setDelivery, setGuestPhone, updateInvitation,
 } from "@/lib/repo";
 import { parseInvitation, parseSettings } from "@/lib/validation";
 
@@ -28,13 +28,50 @@ export async function saveInvitationAction(id: string | null, input: unknown): P
   if (!parsed.ok) return { error: parsed.error };
 
   const db = await getDb();
-  if (id) {
-    if (!(await updateInvitation(db, id, parsed.value))) return { error: "Esta invitación ya no existe." };
+  const id_ = id ? String(id) : null;
+  // Una persona no puede estar en dos invitaciones (evita duplicados).
+  const [conflict] = await nameConflicts(db, parsed.value.guests.map((g) => g.name), id_);
+  if (conflict) {
+    return {
+      error:
+        `«${conflict.name}» ya está en la invitación «${conflict.invitation}». Si es otra persona, agrega un segundo ` +
+        `apellido; si es la misma, muévela desde «Ver detalles» de esa invitación.`,
+    };
+  }
+
+  let target: string;
+  if (id_) {
+    if (!(await updateInvitation(db, id_, parsed.value))) return { error: "Esta invitación ya no existe." };
+    target = id_;
   } else {
-    await createInvitation(db, parsed.value);
+    target = await createInvitation(db, parsed.value);
   }
   revalidatePath("/admin", "layout");
-  redirect("/admin/invitaciones");
+  revalidatePath("/i/[token]", "page");
+  redirect(`/admin/invitaciones/${target}`);
+}
+
+/** Retira a una persona de su invitación; las demás conservan sus datos, enlace y respuestas. */
+export async function removeGuestAction(guestId: string): Promise<{ error: string | null }> {
+  await requireAdmin();
+  const result = await removeGuest(await getDb(), String(guestId));
+  if (result === "last") {
+    return { error: "Es la única persona de la invitación. Para quitarla, elimina la invitación completa." };
+  }
+  if (result === "missing") return { error: "Esta persona ya no existe." };
+  revalidatePath("/admin", "layout");
+  revalidatePath("/i/[token]", "page");
+  return { error: null };
+}
+
+/** Mueve a una persona a otra invitación grupal o a una invitación individual nueva ("new"). */
+export async function moveGuestAction(guestId: string, target: string): Promise<{ error: string } | { invitationId: string }> {
+  await requireAdmin();
+  const destination = await moveGuest(await getDb(), String(guestId), target === "new" ? null : String(target));
+  if (!destination) return { error: "No se pudo mover a esta persona. Recarga la página e inténtalo de nuevo." };
+  revalidatePath("/admin", "layout");
+  revalidatePath("/i/[token]", "page");
+  return { invitationId: destination };
 }
 
 export async function deleteInvitationAction(id: string): Promise<void> {

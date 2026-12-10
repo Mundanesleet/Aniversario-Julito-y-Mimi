@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { DEFAULT_SETTINGS } from "./defaults.ts";
 import { importKey, normalizePhone, normalizeText, type Existing, type ImportGroup } from "./import.ts";
-import type { Invitation, InvitationInput, RsvpStatus, Settings } from "./types.ts";
+import type { DeliveryEvent, Invitation, InvitationInput, RsvpStatus, Settings } from "./types.ts";
 
 export type Statement = { text: string; params?: unknown[] };
 
@@ -72,9 +72,9 @@ export async function findInvitationById(db: Db, id: string): Promise<Invitation
   return group(await db.query<Row>(`${SELECT} WHERE i.id = $1${ORDER}`, [id]))[0] ?? null;
 }
 
-const insertGuest = (invitationId: string, name: string, position: number): Statement => ({
-  text: `INSERT INTO guests (id, invitation_id, name, position) VALUES ($1, $2, $3, $4)`,
-  params: [randomUUID(), invitationId, name, position],
+const insertGuest = (invitationId: string, name: string, position: number, phone: string | null = null): Statement => ({
+  text: `INSERT INTO guests (id, invitation_id, name, position, phone) VALUES ($1, $2, $3, $4, $5)`,
+  params: [randomUUID(), invitationId, name, position, phone],
 });
 
 export async function createInvitation(db: Db, input: InvitationInput): Promise<string> {
@@ -85,12 +85,15 @@ export async function createInvitation(db: Db, input: InvitationInput): Promise<
       text: `INSERT INTO invitations (id, token, name, type) VALUES ($1, $2, $3, $4)`,
       params: [id, token, input.name, input.type],
     },
-    ...input.guests.map((guest, position) => insertGuest(id, guest.name, position)),
+    ...input.guests.map((guest, position) => insertGuest(id, guest.name, position, guest.phone ?? null)),
   ]);
   return id;
 }
 
-/** Conserva el enlace y las respuestas de las personas que siguen en la invitación. */
+/**
+ * Conserva el enlace, las respuestas y el estado de envío de las personas que siguen en la invitación.
+ * Solo cambian nombre, orden y (si se envía) teléfono; quien no aparece en la lista se retira.
+ */
 export async function updateInvitation(db: Db, id: string, input: InvitationInput): Promise<boolean> {
   const current = await findInvitationById(db, id);
   if (!current) return false;
@@ -105,14 +108,94 @@ export async function updateInvitation(db: Db, id: string, input: InvitationInpu
     },
     ...input.guests.map((guest, position) =>
       guest.id && known.has(guest.id)
-        ? {
-            text: `UPDATE guests SET name = $2, position = $3 WHERE id = $1`,
-            params: [guest.id, guest.name, position],
-          }
-        : insertGuest(id, guest.name, position),
+        ? guest.phone === undefined
+          ? {
+              text: `UPDATE guests SET name = $2, position = $3 WHERE id = $1 AND invitation_id = $4`,
+              params: [guest.id, guest.name, position, id],
+            }
+          : {
+              text: `UPDATE guests SET name = $2, position = $3, phone = $5 WHERE id = $1 AND invitation_id = $4`,
+              params: [guest.id, guest.name, position, id, guest.phone],
+            }
+        : insertGuest(id, guest.name, position, guest.phone ?? null),
     ),
   ]);
   return true;
+}
+
+/** Personas de otras invitaciones con el mismo nombre (sin distinguir tildes ni mayúsculas). */
+export async function nameConflicts(
+  db: Db,
+  names: string[],
+  excludeInvitationId: string | null,
+): Promise<{ name: string; invitation: string }[]> {
+  const wanted = new Set(names.map(normalizeText));
+  const rows = await db.query<{ name: string; invitation: string; invitation_id: string }>(
+    `SELECT g.name, i.name AS invitation, i.id AS invitation_id FROM guests g JOIN invitations i ON i.id = g.invitation_id`,
+  );
+  return rows
+    .filter((r) => r.invitation_id !== excludeInvitationId && wanted.has(normalizeText(r.name)))
+    .map(({ name, invitation }) => ({ name, invitation }));
+}
+
+/** Retira a una persona de su invitación. Las demás no cambian. No deja una invitación vacía. */
+export async function removeGuest(db: Db, guestId: string): Promise<"removed" | "last" | "missing"> {
+  if (!UUID.test(guestId)) return "missing";
+  const [row] = await db.query<{ total: number | string }>(
+    `SELECT count(*) AS total FROM guests WHERE invitation_id = (SELECT invitation_id FROM guests WHERE id = $1)`,
+    [guestId],
+  );
+  if (!row || Number(row.total) === 0) return "missing";
+  if (Number(row.total) === 1) return "last";
+  const deleted = await db.query(
+    `DELETE FROM guests g
+      WHERE g.id = $1
+        AND (SELECT count(*) FROM guests o WHERE o.invitation_id = g.invitation_id) > 1
+  RETURNING g.id`,
+    [guestId],
+  );
+  return deleted.length ? "removed" : "last";
+}
+
+/**
+ * Mueve a una persona a otra invitación grupal, o a una invitación individual nueva (target = null),
+ * con su respuesta, teléfono y estado de envío. Si su invitación anterior queda vacía, se elimina.
+ * Devuelve el id de la invitación de destino, o null si no se pudo.
+ */
+export async function moveGuest(db: Db, guestId: string, target: string | null): Promise<string | null> {
+  if (!UUID.test(guestId) || (target !== null && !UUID.test(target))) return null;
+  const [guest] = await db.query<{ name: string; invitation_id: string }>(
+    `SELECT name, invitation_id FROM guests WHERE id = $1`,
+    [guestId],
+  );
+  if (!guest || guest.invitation_id === target) return null;
+
+  const statements: Statement[] = [];
+  let destination = target;
+  if (destination === null) {
+    destination = randomUUID();
+    statements.push({
+      text: `INSERT INTO invitations (id, token, name, type) VALUES ($1, $2, $3, 'individual')`,
+      params: [destination, newToken(), guest.name],
+    });
+  } else {
+    const [found] = await db.query(`SELECT 1 FROM invitations WHERE id = $1 AND type = 'group'`, [destination]);
+    if (!found) return null;
+  }
+  statements.push(
+    {
+      text: `UPDATE guests SET invitation_id = $2,
+                    position = (SELECT coalesce(max(position), -1) + 1 FROM guests WHERE invitation_id = $2)
+              WHERE id = $1 AND invitation_id = $3`,
+      params: [guestId, destination, guest.invitation_id],
+    },
+    {
+      text: `DELETE FROM invitations i WHERE i.id = $1 AND NOT EXISTS (SELECT 1 FROM guests g WHERE g.invitation_id = i.id)`,
+      params: [guest.invitation_id],
+    },
+  );
+  await db.transaction(statements);
+  return destination;
 }
 
 export async function deleteInvitation(db: Db, id: string): Promise<void> {
@@ -187,15 +270,61 @@ export async function createImportedInvitation(db: Db, group: ImportGroup): Prom
 }
 
 const DELIVERY = {
-  opened: `UPDATE guests SET opened_at = now() WHERE id = $1 AND phone IS NOT NULL RETURNING id`,
-  sent: `UPDATE guests SET sent_at = now() WHERE id = $1 AND phone IS NOT NULL RETURNING id`,
-  pending: `UPDATE guests SET sent_at = NULL, opened_at = NULL WHERE id = $1 RETURNING id`,
+  opened: `UPDATE guests SET opened_at = now() WHERE id = $1 AND phone IS NOT NULL`,
+  sent: `UPDATE guests SET sent_at = now() WHERE id = $1 AND phone IS NOT NULL`,
+  pending: `UPDATE guests SET sent_at = NULL, opened_at = NULL WHERE id = $1`,
 };
 
-/** Solo cambia el estado de envío: nunca toca la respuesta de asistencia. */
+/**
+ * Solo cambia el estado de envío: nunca toca la respuesta de asistencia.
+ * Cada cambio queda en el historial con el nombre, el número y el enlace de ese momento.
+ */
 export async function setDelivery(db: Db, guestId: string, action: keyof typeof DELIVERY): Promise<boolean> {
-  if (!UUID.test(guestId) || !(action in DELIVERY)) return false;
-  return (await db.query(DELIVERY[action], [guestId])).length === 1;
+  if (!UUID.test(guestId) || !Object.hasOwn(DELIVERY, action)) return false;
+  const rows = await db.query(
+    `WITH changed AS (${DELIVERY[action]} RETURNING id, name, phone, invitation_id)
+     INSERT INTO delivery_log (id, guest_id, event, name, phone, token)
+     SELECT $2, c.id, $3, c.name, c.phone, i.token FROM changed c JOIN invitations i ON i.id = c.invitation_id
+     RETURNING guest_id`,
+    [guestId, randomUUID(), action],
+  );
+  return rows.length === 1;
+}
+
+export async function deliveryHistory(db: Db, invitationId?: string): Promise<DeliveryEvent[]> {
+  if (invitationId !== undefined && !UUID.test(invitationId)) return [];
+  const rows = await db.query<{
+    guest_id: string; event: DeliveryEvent["event"]; name: string; phone: string | null; token: string; at: Date | string;
+  }>(
+    `SELECT l.guest_id, l.event, l.name, l.phone, l.token, l.at
+       FROM delivery_log l JOIN guests g ON g.id = l.guest_id
+      ${invitationId ? "WHERE g.invitation_id = $1" : ""}
+      ORDER BY l.at DESC`,
+    invitationId ? [invitationId] : [],
+  );
+  return rows.map((r) => ({ guestId: r.guest_id, event: r.event, name: r.name, phone: r.phone, token: r.token, at: iso(r.at)! }));
+}
+
+/**
+ * Si los datos actuales difieren de los del último envío, explica qué cambió
+ * (para ofrecer reenviar con los datos nuevos). null si no hay nada que avisar.
+ */
+export function changedSinceSent(
+  guest: { id: string; name: string; phone: string | null; sentAt: string | null },
+  token: string,
+  history: DeliveryEvent[],
+): string | null {
+  if (!guest.sentAt) return null;
+  const last = history.find((e) => e.guestId === guest.id && e.event === "sent");
+  if (!last) return null;
+  const changes = [
+    last.phone !== guest.phone && "el teléfono",
+    last.token !== token && "el enlace",
+    last.name !== guest.name && "el nombre",
+  ].filter((c): c is string => Boolean(c));
+  if (!changes.length) return null;
+  const list = changes.length === 1 ? changes[0] : `${changes.slice(0, -1).join(", ")} y ${changes.at(-1)}`;
+  return `Se envió antes de cambiar ${list}.`;
 }
 
 export async function setGuestPhone(db: Db, guestId: string, raw: string): Promise<string | null> {

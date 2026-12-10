@@ -89,3 +89,16 @@ export function toCsv(invitations: Invitation[], baseUrl: string): string {
   );
   return "﻿" + [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
+
+/** "2026-12-09T20:20:00Z" → "9 dic, 3:20 p. m." (hora de Colombia). Úsese en el servidor para evitar diferencias. */
+export function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString("es-CO", {
+    timeZone: "America/Bogota",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export const DELIVERY_LABEL = { opened: "Abierto en WhatsApp", sent: "Marcado como enviado", pending: "Marcado como pendiente" };
